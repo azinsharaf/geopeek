@@ -1,10 +1,19 @@
+"""CLI integration tests using a DummyHandler to avoid real GDAL I/O."""
+
+from __future__ import annotations
+
 import json
+from typing import Any
+
 from typer.testing import CliRunner
+
 from geopeek import cli as cli_module
 
 
 class DummyHandler:
-    def get_info(self):
+    """Minimal stub handler for CLI tests — no real file I/O."""
+
+    def get_info(self) -> dict[str, Any]:
         return {
             "type": "File Geodatabase",
             "path": "/path/to/dataset.gdb",
@@ -18,10 +27,10 @@ class DummyHandler:
             ],
         }
 
-    def get_layers(self):
+    def get_layers(self) -> list[str]:
         return ["layer1", "layer2"]
 
-    def get_schema(self, layer_name=None):
+    def get_schema(self, layer_name: str | None = None) -> dict[str, Any]:
         if layer_name:
             return {
                 "layer": layer_name,
@@ -54,7 +63,7 @@ class DummyHandler:
             ],
         }
 
-    def get_extent(self, layer_name=None):
+    def get_extent(self, layer_name: str | None = None) -> dict[str, Any]:
         if layer_name:
             return {
                 "layer": layer_name,
@@ -82,7 +91,7 @@ class DummyHandler:
             ],
         }
 
-    def peek(self, limit=10, layer_name=None):
+    def peek(self, limit: int = 10, layer_name: str | None = None) -> dict[str, Any]:
         return {
             "layer": layer_name or "layer1",
             "total_features": 100,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 from textual import events
 from textual.app import App, ComposeResult
@@ -12,8 +11,8 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Footer, Static, TabbedContent, TabPane, Tabs
 
 from geopeek.tui.theme import GEOPEEK_THEME
-from geopeek.tui.widgets.explorer import ExplorerPanel
 from geopeek.tui.widgets.data_panel import DataPanel
+from geopeek.tui.widgets.explorer import ExplorerPanel
 from geopeek.tui.widgets.fields_panel import FieldsPanel
 
 
@@ -35,7 +34,7 @@ class GeopeekApp(App):
     ]
 
     def __init__(
-        self, dataset_path: Optional[str] = None, start_dir: Optional[str] = None
+        self, dataset_path: str | None = None, start_dir: str | None = None
     ) -> None:
         super().__init__()
         self._initial_dataset = dataset_path
@@ -233,9 +232,7 @@ class GeopeekApp(App):
             event.stop()
 
 
-def run_tui(
-    dataset_path: Optional[str] = None, start_dir: Optional[str] = None
-) -> None:
+def run_tui(dataset_path: str | None = None, start_dir: str | None = None) -> None:
     """Entry point to launch the TUI."""
     app = GeopeekApp(dataset_path=dataset_path, start_dir=start_dir)
     app.run()

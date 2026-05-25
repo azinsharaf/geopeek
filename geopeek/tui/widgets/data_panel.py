@@ -4,19 +4,18 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
 
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import DataTable, Static
 
+from geopeek.tui.widgets.vim_table import SearchInput, VimDataTable
+
 # How many rows to render immediately (fast first paint)
 _INITIAL_ROWS = 200
 # Rows appended per background chunk
 _CHUNK_SIZE = 500
-
-from geopeek.tui.widgets.vim_table import SearchInput, VimDataTable
 
 
 class MetadataPanel(Static):
@@ -169,16 +168,16 @@ class DataPanel(Static):
     def __init__(self) -> None:
         super().__init__(id="data-panel")
         self._handler = None
-        self._current_layer: Optional[str] = None
-        self._requested_layer: Optional[str] = None
+        self._current_layer: str | None = None
+        self._requested_layer: str | None = None
         self._is_raster = False
-        self._dataset_path: Optional[str] = None
+        self._dataset_path: str | None = None
 
     def compose(self) -> ComposeResult:
         yield MetadataPanel()
         yield GridPanel()
 
-    def load_dataset(self, path: str, layer_name: Optional[str] = None) -> None:
+    def load_dataset(self, path: str, layer_name: str | None = None) -> None:
         """Load a dataset and display its data.
 
         Args:

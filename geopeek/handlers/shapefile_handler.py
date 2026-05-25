@@ -1,20 +1,44 @@
+"""Handler for Esri Shapefile (.shp) datasets using GDAL/OGR."""
+
+from __future__ import annotations
+
 from pathlib import Path
-from typing import Generator, List, Dict, Any, Optional
+from typing import Any, Generator
 
 from .handler import Handler
 
 
 class ShapefileHandler(Handler):
-    """
-    Handler for Esri Shapefiles (.shp) or directories containing shapefiles.
-    Uses GDAL/OGR Python bindings for metadata extraction.
+    """Handler for Esri Shapefiles (.shp) or directories containing shapefiles.
+
+    Uses GDAL/OGR Python bindings for metadata extraction. A single ``.shp``
+    file is treated as a one-layer dataset; a directory may expose multiple
+    layers (one per ``.shp`` file found within it).
     """
 
-    def __init__(self, input_file: str):
+    def __init__(self, input_file: str) -> None:
+        """Initialise the handler.
+
+        Args:
+            input_file: Path to a ``.shp`` file or a directory containing
+                one or more shapefiles.
+        """
         super().__init__(input_file)
         self.input_file = input_file
 
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
     def _human_readable_size(self, size_bytes: int) -> str:
+        """Convert a byte count to a human-readable string.
+
+        Args:
+            size_bytes: Size in bytes.
+
+        Returns:
+            Human-readable size string (e.g. ``"1.50 MB"``).
+        """
         if size_bytes < 0:
             return "0 B"
         for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -24,6 +48,15 @@ class ShapefileHandler(Handler):
         return f"{size_bytes:.2f} PB"
 
     def _compute_size(self, path: str) -> int:
+        """Compute the total size of a file or directory in bytes.
+
+        Args:
+            path: Filesystem path to a file or directory.
+
+        Returns:
+            Total size in bytes. Returns 0 if the path does not exist or
+            cannot be stat-ed.
+        """
         path_obj = Path(path)
         if path_obj.is_dir():
             total = 0
@@ -41,8 +74,13 @@ class ShapefileHandler(Handler):
                 return 0
         return 0
 
-    def _find_shapefiles(self) -> List[Path]:
-        """Find all .shp files to inspect."""
+    def _find_shapefiles(self) -> list[Path]:
+        """Find all .shp files to inspect.
+
+        Returns:
+            Sorted list of ``Path`` objects for every ``.shp`` file found
+            at or under ``self.input_file``.
+        """
         p = Path(self.input_file)
         if p.is_dir():
             return sorted(p.glob("*.shp"))
@@ -50,8 +88,16 @@ class ShapefileHandler(Handler):
             return [p]
         return []
 
-    def _resolve_shapefile(self, layer_name: Optional[str] = None) -> Optional[Path]:
-        """Resolve a single shapefile path, optionally by layer name."""
+    def _resolve_shapefile(self, layer_name: str | None = None) -> Path | None:
+        """Resolve a single shapefile path, optionally by layer name.
+
+        Args:
+            layer_name: Stem of the desired ``.shp`` file (without extension).
+                If ``None``, returns the first shapefile found.
+
+        Returns:
+            Resolved ``Path`` to the shapefile, or ``None`` if not found.
+        """
         shp_files = self._find_shapefiles()
         if not shp_files:
             return None
@@ -62,8 +108,19 @@ class ShapefileHandler(Handler):
             return None
         return shp_files[0]
 
-    def _open_layer(self, shp_path: Path):
-        """Open a shapefile and return (datasource, layer). Caller must close ds."""
+    def _open_layer(self, shp_path: Path) -> tuple[Any, Any]:
+        """Open a shapefile and return (datasource, layer).
+
+        The caller is responsible for closing the datasource by setting it
+        to ``None``.
+
+        Args:
+            shp_path: Path to the ``.shp`` file.
+
+        Returns:
+            Tuple of ``(datasource, layer)``. Both are ``None`` if the file
+            could not be opened.
+        """
         from osgeo import ogr
 
         ds = ogr.Open(str(shp_path), 0)
@@ -72,8 +129,17 @@ class ShapefileHandler(Handler):
         layer = ds.GetLayerByIndex(0)
         return ds, layer
 
-    def _get_layer_detail(self, shp_path: Path) -> Dict[str, Any]:
-        """Extract detailed metadata from a single shapefile using OGR."""
+    def _get_layer_detail(self, shp_path: Path) -> dict[str, Any]:
+        """Extract detailed metadata from a single shapefile using OGR.
+
+        Args:
+            shp_path: Path to the ``.shp`` file to inspect.
+
+        Returns:
+            Dict with keys: ``name``, ``feature_count``, ``geometry_type``,
+            ``extent``, ``crs``, and ``fields``. On failure, returns a dict
+            with ``name`` and ``error`` keys.
+        """
         from osgeo import ogr
 
         ds = ogr.Open(str(shp_path), 0)
@@ -88,10 +154,10 @@ class ShapefileHandler(Handler):
             if layer is None:
                 return {"name": shp_path.stem, "error": "No layer found"}
 
-            info: Dict[str, Any] = {
+            info: dict[str, Any] = {
                 "name": layer.GetName(),
                 "feature_count": layer.GetFeatureCount(),
-                "geometry_type": ogr.GeometryTypeToName(layer.GetGeomType()),  # noqa: F821
+                "geometry_type": ogr.GeometryTypeToName(layer.GetGeomType()),
             }
 
             # Extent
@@ -103,7 +169,7 @@ class ShapefileHandler(Handler):
                     "ymin": extent[2],
                     "ymax": extent[3],
                 }
-            except Exception:
+            except RuntimeError:
                 info["extent"] = None
 
             # CRS
@@ -134,11 +200,26 @@ class ShapefileHandler(Handler):
         finally:
             ds = None
 
-    def get_info(self) -> Dict[str, Any]:
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    def get_info(self) -> dict[str, Any]:
+        """Return top-level metadata about the shapefile dataset.
+
+        For a single shapefile the layer metadata is merged into the
+        top-level dict. For a directory with multiple shapefiles, a
+        ``layers`` list is included.
+
+        Returns:
+            Dict with keys: ``type``, ``path``, ``size``, and either
+            flattened layer metadata (single file) or ``layer_count`` +
+            ``layers`` (directory).
+        """
         shp_files = self._find_shapefiles()
         size_bytes = self._compute_size(self.input_file)
 
-        info: Dict[str, Any] = {
+        info: dict[str, Any] = {
             "type": "Shapefile",
             "path": str(self.input_file),
             "size": self._human_readable_size(size_bytes),
@@ -151,7 +232,7 @@ class ShapefileHandler(Handler):
         if len(shp_files) == 1:
             try:
                 detail = self._get_layer_detail(shp_files[0])
-            except Exception:
+            except (OSError, RuntimeError):
                 detail = {"name": shp_files[0].stem, "error": "Failed to read"}
             # Merge layer detail into top-level info, skip redundant 'name'
             for key, val in detail.items():
@@ -165,18 +246,31 @@ class ShapefileHandler(Handler):
         for shp in shp_files:
             try:
                 layers.append(self._get_layer_detail(shp))
-            except Exception:
+            except (OSError, RuntimeError):
                 layers.append({"name": shp.stem, "error": "Failed to read"})
         info["layers"] = layers
 
         return info
 
-    def get_layers(self) -> List[str]:
-        """Return just the layer names."""
+    def get_layers(self) -> list[str]:
+        """Return the layer names (shapefile stems) found at the input path.
+
+        Returns:
+            List of shapefile stem names (e.g. ``["parcels", "roads"]``).
+        """
         return [shp.stem for shp in self._find_shapefiles()]
 
-    def get_schema(self, layer_name: Optional[str] = None) -> Dict[str, Any]:
-        """Return field schema for a shapefile."""
+    def get_schema(self, layer_name: str | None = None) -> dict[str, Any]:
+        """Return field schema for a shapefile.
+
+        Args:
+            layer_name: Stem of the ``.shp`` file to inspect. Defaults to
+                the first shapefile found.
+
+        Returns:
+            Dict with keys: ``layer``, ``geometry_type``, ``field_count``,
+            and ``fields``. Returns an ``error`` key on failure.
+        """
         shp_path = self._resolve_shapefile(layer_name)
         if shp_path is None:
             return {
@@ -202,7 +296,7 @@ class ShapefileHandler(Handler):
                 # Alias — shapefiles use the same name as alias (no alias support in DBF)
                 try:
                     alias = fd.GetAlternativeNameRef() or ""
-                except Exception:
+                except RuntimeError:
                     alias = ""
                 fields.append(
                     {
@@ -223,8 +317,18 @@ class ShapefileHandler(Handler):
         finally:
             ds = None
 
-    def get_extent(self, layer_name: Optional[str] = None) -> Dict[str, Any]:
-        """Return bounding box extent for a shapefile."""
+    def get_extent(self, layer_name: str | None = None) -> dict[str, Any]:
+        """Return bounding box extent for a shapefile.
+
+        Args:
+            layer_name: Stem of the ``.shp`` file to inspect. Defaults to
+                the first shapefile found.
+
+        Returns:
+            Dict with keys: ``layer``, ``crs``, and ``extent``
+            (``xmin``, ``xmax``, ``ymin``, ``ymax``). Returns an ``error``
+            key on failure.
+        """
         shp_path = self._resolve_shapefile(layer_name)
         if shp_path is None:
             return {
@@ -243,7 +347,7 @@ class ShapefileHandler(Handler):
             return {"error": "Could not open with GDAL/OGR"}
 
         try:
-            result: Dict[str, Any] = {"layer": shp_path.stem}
+            result: dict[str, Any] = {"layer": shp_path.stem}
 
             # CRS
             srs = layer.GetSpatialRef()
@@ -264,15 +368,25 @@ class ShapefileHandler(Handler):
                     "ymin": extent[2],
                     "ymax": extent[3],
                 }
-            except Exception:
+            except RuntimeError:
                 result["extent"] = None
 
             return result
         finally:
             ds = None
 
-    def peek(self, limit: int = 10, layer_name: Optional[str] = None) -> Dict[str, Any]:
-        """Return a preview of attribute rows from the shapefile."""
+    def peek(self, limit: int = 10, layer_name: str | None = None) -> dict[str, Any]:
+        """Return a preview of attribute rows from the shapefile.
+
+        Args:
+            limit: Maximum number of features to return.
+            layer_name: Stem of the ``.shp`` file to preview. Defaults to
+                the first shapefile found.
+
+        Returns:
+            Dict with keys: ``layer``, ``total_features``, ``showing``,
+            ``columns``, and ``rows``. Returns an ``error`` key on failure.
+        """
         shp_path = self._resolve_shapefile(layer_name)
         if shp_path is None:
             return {
@@ -303,7 +417,7 @@ class ShapefileHandler(Handler):
                 feat = layer.GetNextFeature()
                 if feat is None:
                     break
-                row = {"FID": feat.GetFID()}
+                row: dict[str, Any] = {"FID": feat.GetFID()}
                 for fname in field_names:
                     row[fname] = feat.GetField(fname)
                 # Geometry type as a summary column
@@ -325,21 +439,29 @@ class ShapefileHandler(Handler):
 
     def iter_rows(
         self,
-        layer_name: Optional[str] = None,
+        layer_name: str | None = None,
         skip: int = 0,
-    ) -> Generator[Dict[str, Any], None, None]:
+    ) -> Generator[dict[str, Any], None, None]:
         """Yield every feature row as a dict, starting from *skip*.
 
         Designed for progressive loading: the caller controls chunking.
         Uses ``SetNextByIndex`` for O(1) seek; falls back to iterating
         past *skip* rows if the driver does not support random access.
+
+        Args:
+            layer_name: Stem of the ``.shp`` file to iterate over. Defaults
+                to the first shapefile found.
+            skip: Number of features to skip before yielding.
+
+        Yields:
+            Row dicts with ``FID`` and all field names as keys.
         """
         shp_path = self._resolve_shapefile(layer_name)
         if shp_path is None:
             return
 
         try:
-            from osgeo import ogr
+            from osgeo import ogr  # noqa: F401
         except ImportError:
             return
 
@@ -358,7 +480,7 @@ class ShapefileHandler(Handler):
             if skip > 0:
                 try:
                     layer.SetNextByIndex(skip)
-                except Exception:
+                except RuntimeError:
                     layer.ResetReading()
                     for _ in range(skip):
                         if layer.GetNextFeature() is None:
@@ -370,7 +492,7 @@ class ShapefileHandler(Handler):
                 feat = layer.GetNextFeature()
                 if feat is None:
                     break
-                row: Dict[str, Any] = {"FID": feat.GetFID()}
+                row: dict[str, Any] = {"FID": feat.GetFID()}
                 for fname in field_names:
                     row[fname] = feat.GetField(fname)
                 geom = feat.GetGeometryRef()

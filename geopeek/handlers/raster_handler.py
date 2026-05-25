@@ -1,12 +1,18 @@
+"""Handler for raster datasets using GDAL Python bindings."""
+
+from __future__ import annotations
+
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Any
 
 from .handler import Handler
 
 
 class RasterHandler(Handler):
-    """
-    Handler for raster datasets. Uses GDAL Python bindings for metadata extraction.
+    """Handler for raster datasets.
+
+    Supports common raster formats via GDAL. The ``peek`` command is not
+    applicable to rasters — use ``info`` or ``schema`` instead.
     """
 
     _RASTER_EXTS = {
@@ -26,11 +32,28 @@ class RasterHandler(Handler):
         ".dem",
     }
 
-    def __init__(self, input_file: str):
+    def __init__(self, input_file: str) -> None:
+        """Initialise the handler.
+
+        Args:
+            input_file: Path to a raster file or a directory containing one.
+        """
         super().__init__(input_file)
         self.input_file = input_file
 
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
     def _human_readable_size(self, size_bytes: int) -> str:
+        """Convert a byte count to a human-readable string.
+
+        Args:
+            size_bytes: Size in bytes.
+
+        Returns:
+            Human-readable size string (e.g. ``"1.50 MB"``).
+        """
         if size_bytes < 0:
             return "0 B"
         for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -40,6 +63,15 @@ class RasterHandler(Handler):
         return f"{size_bytes:.2f} PB"
 
     def _compute_size(self, path: str) -> int:
+        """Compute the total size of a file or directory in bytes.
+
+        Args:
+            path: Filesystem path to a file or directory.
+
+        Returns:
+            Total size in bytes. Returns 0 if the path does not exist or
+            cannot be stat-ed.
+        """
         p = Path(path)
         if p.is_dir():
             total = 0
@@ -57,8 +89,13 @@ class RasterHandler(Handler):
                 return 0
         return 0
 
-    def _find_raster_path(self) -> Optional[str]:
-        """Resolve the path to the raster file to open."""
+    def _find_raster_path(self) -> str | None:
+        """Resolve the path to the raster file to open.
+
+        Returns:
+            Absolute path string to the raster file, or ``None`` if no
+            supported raster is found at ``self.input_file``.
+        """
         p = Path(self.input_file)
         if p.is_file():
             return str(p)
@@ -68,7 +105,12 @@ class RasterHandler(Handler):
                     return str(f)
         return None
 
-    def _detect_layers(self) -> List[str]:
+    def _detect_layers(self) -> list[str]:
+        """Detect raster layer/file names at the input path.
+
+        Returns:
+            List of stem names for every supported raster file found.
+        """
         p = Path(self.input_file)
         if p.is_dir():
             return [
@@ -80,8 +122,13 @@ class RasterHandler(Handler):
             return [p.stem]
         return []
 
-    def _open_dataset(self):
-        """Open the raster with GDAL and return the dataset, or None."""
+    def _open_dataset(self) -> Any:
+        """Open the raster with GDAL and return the dataset, or ``None``.
+
+        Returns:
+            Open GDAL dataset object, or ``None`` if the file cannot be
+            opened or GDAL is not available.
+        """
         raster_path = self._find_raster_path()
         if raster_path is None:
             return None
@@ -93,11 +140,20 @@ class RasterHandler(Handler):
 
         return gdal.Open(raster_path, gdal.GA_ReadOnly)
 
-    def _get_raster_detail(self, ds) -> Dict[str, Any]:
-        """Extract detailed raster metadata from an open GDAL dataset."""
+    def _get_raster_detail(self, ds: Any) -> dict[str, Any]:
+        """Extract detailed raster metadata from an open GDAL dataset.
+
+        Args:
+            ds: An open GDAL dataset object (``gdal.Dataset``).
+
+        Returns:
+            Dict with keys: ``columns``, ``rows``, ``band_count``,
+            ``cell_size_x``, ``cell_size_y``, ``origin_x``, ``origin_y``,
+            ``extent``, ``crs``, ``bands``, and ``driver``.
+        """
         from osgeo import gdal, osr
 
-        detail: Dict[str, Any] = {}
+        detail: dict[str, Any] = {}
 
         # Dimensions
         detail["columns"] = ds.RasterXSize
@@ -151,7 +207,7 @@ class RasterHandler(Handler):
             band = ds.GetRasterBand(i)
             if band is None:
                 continue
-            band_info = {
+            band_info: dict[str, Any] = {
                 "band": i,
                 "data_type": gdal.GetDataTypeName(band.DataType),
                 "nodata": band.GetNoDataValue(),
@@ -172,11 +228,23 @@ class RasterHandler(Handler):
 
         return detail
 
-    def get_info(self) -> Dict[str, Any]:
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    def get_info(self) -> dict[str, Any]:
+        """Return top-level metadata about the raster dataset.
+
+        Returns:
+            Dict with keys: ``type``, ``path``, ``size``, ``layers``, and
+            merged raster detail (``columns``, ``rows``, ``band_count``,
+            ``extent``, ``crs``, ``bands``, ``driver``). An ``error`` key is
+            included if the dataset cannot be opened.
+        """
         size_bytes = self._compute_size(self.input_file)
         raster_path = self._find_raster_path()
 
-        info: Dict[str, Any] = {
+        info: dict[str, Any] = {
             "type": "Raster",
             "path": str(self.input_file),
             "size": self._human_readable_size(size_bytes),
@@ -205,12 +273,25 @@ class RasterHandler(Handler):
 
         return info
 
-    def get_layers(self) -> List[str]:
-        """Return just the layer/file names."""
+    def get_layers(self) -> list[str]:
+        """Return the layer/file names detected at the input path.
+
+        Returns:
+            List of raster file stem names.
+        """
         return self._detect_layers()
 
-    def get_schema(self, layer_name: Optional[str] = None) -> Dict[str, Any]:
-        """Return band schema for the raster dataset."""
+    def get_schema(self, layer_name: str | None = None) -> dict[str, Any]:
+        """Return band schema for the raster dataset.
+
+        Args:
+            layer_name: Unused for rasters (single-file datasets only).
+
+        Returns:
+            Dict with keys: ``path``, ``driver``, ``columns``, ``rows``,
+            ``band_count``, and ``bands``. Returns an ``error`` key on
+            failure.
+        """
         ds = self._open_dataset()
         if ds is None:
             return {"error": "Could not open raster dataset"}
@@ -223,7 +304,7 @@ class RasterHandler(Handler):
                 band = ds.GetRasterBand(i)
                 if band is None:
                     continue
-                band_info = {
+                band_info: dict[str, Any] = {
                     "band": i,
                     "data_type": gdal.GetDataTypeName(band.DataType),
                     "nodata": band.GetNoDataValue(),
@@ -248,8 +329,17 @@ class RasterHandler(Handler):
         finally:
             ds = None
 
-    def get_extent(self, layer_name: Optional[str] = None) -> Dict[str, Any]:
-        """Return bounding box extent for the raster."""
+    def get_extent(self, layer_name: str | None = None) -> dict[str, Any]:
+        """Return bounding box extent for the raster.
+
+        Args:
+            layer_name: Unused for rasters (single-file datasets only).
+
+        Returns:
+            Dict with keys: ``path``, ``extent`` (``xmin``, ``xmax``,
+            ``ymin``, ``ymax``), ``cell_size_x``, ``cell_size_y``, and
+            ``crs``. Returns an ``error`` key on failure.
+        """
         ds = self._open_dataset()
         if ds is None:
             return {"error": "Could not open raster dataset"}
@@ -257,7 +347,7 @@ class RasterHandler(Handler):
         try:
             from osgeo import osr
 
-            result: Dict[str, Any] = {"path": str(self.input_file)}
+            result: dict[str, Any] = {"path": str(self.input_file)}
 
             gt = ds.GetGeoTransform()
             if gt:
@@ -292,8 +382,16 @@ class RasterHandler(Handler):
         finally:
             ds = None
 
-    def peek(self, limit: int = 10, layer_name: Optional[str] = None) -> Dict[str, Any]:
-        """Peek is not supported for raster datasets."""
+    def peek(self, limit: int = 10, layer_name: str | None = None) -> dict[str, Any]:
+        """Peek is not supported for raster datasets.
+
+        Args:
+            limit: Unused.
+            layer_name: Unused.
+
+        Returns:
+            Dict with an ``error`` key explaining the limitation.
+        """
         return {
             "error": "Peek is not supported for raster datasets. "
             "Use 'geopeek info' or 'geopeek schema' instead."

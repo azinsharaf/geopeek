@@ -12,11 +12,17 @@ Usage:
   geopeek extent <path>                # Show bounding box extent
 """
 
+from __future__ import annotations
+
 import os
 from enum import Enum
+from typing import TYPE_CHECKING
 
 import typer
 from rich.console import Console
+
+if TYPE_CHECKING:
+    from geopeek.handlers.handler import Handler
 
 from geopeek.output.json_printer import print_json
 from geopeek.output.rich_printer import (
@@ -43,7 +49,20 @@ def _normalize_input_path(input_path: str) -> str:
     return input_path.rstrip("/\\")
 
 
-def _select_handler(input_file: str):
+def _select_handler(input_file: str) -> "Handler":
+    """Select and return the appropriate handler for the given input file.
+
+    Uses lazy imports to avoid importing all handler dependencies upfront.
+
+    Args:
+        input_file: Path to the dataset file or directory.
+
+    Returns:
+        An instantiated ``Handler`` subclass appropriate for the file type.
+
+    Raises:
+        typer.BadParameter: If the file extension is not supported.
+    """
     path = _normalize_input_path(input_file)
     lower = path.lower()
     # Lazy imports to avoid importing all handlers upfront
@@ -82,6 +101,15 @@ def _select_handler(input_file: str):
 
 
 def _type_label_for(input_file: str) -> str:
+    """Return a human-readable type label for the given input file.
+
+    Args:
+        input_file: Path to the dataset file or directory.
+
+    Returns:
+        One of ``"Shapefile"``, ``"Raster"``, ``"Geodatabase"``, or
+        ``"Input"`` as a fallback.
+    """
     path = _normalize_input_path(input_file)
     lower = path.lower()
     if lower.endswith(".shp"):
@@ -109,8 +137,13 @@ def _type_label_for(input_file: str) -> str:
     return "Input"
 
 
-def _launch_tui(dataset_path=None, start_dir=None):
-    """Launch the TUI app. Separated for testability."""
+def _launch_tui(dataset_path: str | None = None, start_dir: str | None = None) -> None:
+    """Launch the TUI app. Separated for testability.
+
+    Args:
+        dataset_path: Optional path to a dataset to load immediately.
+        start_dir: Optional directory to open in the file explorer.
+    """
     from geopeek.tui.app import run_tui
 
     run_tui(dataset_path=dataset_path, start_dir=start_dir)

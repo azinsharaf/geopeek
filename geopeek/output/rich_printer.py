@@ -1,11 +1,23 @@
-from rich.table import Table
+"""Rich terminal output formatters for geopeek metadata."""
+
+from __future__ import annotations
+
+from typing import Any
+
 from rich.console import Console
 from rich.panel import Panel
-from rich.text import Text
+from rich.table import Table
 
 
-def _safe_str(val):
-    """Convert a value to a display string, handling common types."""
+def _safe_str(val: Any) -> str:
+    """Convert a value to a display string, handling common types.
+
+    Args:
+        val: Any Python value to format.
+
+    Returns:
+        A human-readable string representation suitable for terminal output.
+    """
     if val is None:
         return "-"
     if isinstance(val, bool):
@@ -24,8 +36,16 @@ def _safe_str(val):
     return str(val)
 
 
-def _format_extent(extent: dict) -> str:
-    """Format an extent dict as a readable string."""
+def _format_extent(extent: dict[str, float]) -> str:
+    """Format an extent dict as a readable string.
+
+    Args:
+        extent: Dict with keys ``xmin``, ``xmax``, ``ymin``, ``ymax``.
+
+    Returns:
+        Formatted string like ``"X: [0.0000, 1.0000]  Y: [0.0000, 1.0000]"``,
+        or ``"-"`` if the extent is empty/falsy.
+    """
     if not extent:
         return "-"
     return (
@@ -34,8 +54,16 @@ def _format_extent(extent: dict) -> str:
     )
 
 
-def _render_fields_table(fields: list) -> Table:
-    """Render a list of field dicts as a Rich sub-table."""
+def _render_fields_table(fields: list[dict[str, Any]]) -> Table:
+    """Render a list of field dicts as a Rich sub-table.
+
+    Args:
+        fields: List of field dicts, each with keys ``name``, ``type``,
+            and ``width``.
+
+    Returns:
+        A Rich ``Table`` ready to be printed.
+    """
     table = Table(show_header=True, show_lines=False, padding=(0, 1))
     table.add_column("Field Name", style="cyan")
     table.add_column("Type", style="green")
@@ -45,8 +73,17 @@ def _render_fields_table(fields: list) -> Table:
     return table
 
 
-def _render_bands_table(bands: list) -> Table:
-    """Render a list of band dicts as a Rich sub-table."""
+def _render_bands_table(bands: list[dict[str, Any]]) -> Table:
+    """Render a list of band dicts as a Rich sub-table.
+
+    Args:
+        bands: List of band dicts, each with keys ``band``, ``data_type``,
+            ``nodata``, and optional stat keys (``min``, ``max``, ``mean``,
+            ``stddev``).
+
+    Returns:
+        A Rich ``Table`` ready to be printed.
+    """
     table = Table(show_header=True, show_lines=False, padding=(0, 1))
     table.add_column("Band", justify="right")
     table.add_column("Data Type", style="green")
@@ -68,8 +105,17 @@ def _render_bands_table(bands: list) -> Table:
     return table
 
 
-def _render_layer_panel(layer: dict, index: int) -> Panel:
-    """Render a single layer dict as a Rich panel with a sub-table."""
+def _render_layer_panel(layer: dict[str, Any], index: int) -> Panel:
+    """Render a single layer dict as a Rich panel with a sub-table.
+
+    Args:
+        layer: Layer metadata dict (keys: ``name``, ``fields``, ``extent``,
+            and any other properties).
+        index: Zero-based index of this layer, used as a fallback title.
+
+    Returns:
+        A Rich ``Panel`` ready to be printed.
+    """
     name = layer.get("name", f"Layer {index}")
     table = Table(show_header=False, show_lines=False, padding=(0, 1))
     table.add_column("Property", style="bold")
@@ -94,8 +140,16 @@ def _render_layer_panel(layer: dict, index: int) -> Panel:
     return Panel(table, title=f"[bold cyan]{name}[/bold cyan]", border_style="dim")
 
 
-def print_rich_table(metadata: dict, title: str):
-    """Print metadata as a Rich table, with nested sub-tables for layers/bands."""
+def print_rich_table(metadata: dict[str, Any], title: str) -> None:
+    """Print metadata as a Rich table, with nested sub-tables for layers/bands.
+
+    Handles vector (shapefile/GDB) and raster metadata dicts. Layers,
+    bands, and fields are rendered as nested sub-tables or panels.
+
+    Args:
+        metadata: Top-level metadata dict from a handler's ``get_info()``.
+        title: Title string to display above the main table.
+    """
     console = Console()
 
     # Top-level properties table
@@ -152,8 +206,16 @@ def print_rich_table(metadata: dict, title: str):
         console.print(_render_bands_table(bands))
 
 
-def print_rich_schema(data: dict, title: str):
-    """Print schema information as Rich tables."""
+def print_rich_schema(data: dict[str, Any], title: str) -> None:
+    """Print schema information as Rich tables.
+
+    Handles single-layer and multi-layer (GDB) schema dicts, as well as
+    raster band schemas.
+
+    Args:
+        data: Schema dict from a handler's ``get_schema()``.
+        title: Title string for multi-layer headers.
+    """
     console = Console()
 
     if "error" in data:
@@ -173,8 +235,14 @@ def print_rich_schema(data: dict, title: str):
     _print_single_schema(console, data)
 
 
-def _print_single_schema(console: Console, schema: dict):
-    """Print schema for a single layer."""
+def _print_single_schema(console: Console, schema: dict[str, Any]) -> None:
+    """Print schema for a single layer or raster to the given console.
+
+    Args:
+        console: Rich ``Console`` instance to print to.
+        schema: Schema dict for one layer or raster (from
+            ``handler.get_schema()``).
+    """
     layer_name = schema.get("layer", "Unknown")
     geom_type = schema.get("geometry_type", "-")
     field_count = schema.get("field_count", 0)
@@ -226,8 +294,15 @@ def _print_single_schema(console: Console, schema: dict):
         console.print(table)
 
 
-def print_rich_extent(data: dict, title: str):
-    """Print extent information as a Rich table."""
+def print_rich_extent(data: dict[str, Any], title: str) -> None:
+    """Print extent information as a Rich table.
+
+    Handles single-layer and multi-layer (GDB) extent dicts.
+
+    Args:
+        data: Extent dict from a handler's ``get_extent()``.
+        title: Title string for the output header.
+    """
     console = Console()
 
     if "error" in data:
@@ -270,8 +345,15 @@ def print_rich_extent(data: dict, title: str):
     console.print(table)
 
 
-def print_rich_peek(data: dict, title: str):
-    """Print data preview as a Rich table (attribute rows or band stats)."""
+def print_rich_peek(data: dict[str, Any], title: str) -> None:
+    """Print data preview as a Rich table (attribute rows or band stats).
+
+    Args:
+        data: Peek dict from a handler's ``peek()``. Expected keys:
+            ``layer``, ``total_features``, ``showing``, ``columns``,
+            and ``rows``.
+        title: Title string for the output header.
+    """
     console = Console()
 
     if "error" in data:

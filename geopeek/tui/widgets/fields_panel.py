@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 from textual import work
 from textual.app import ComposeResult
 from textual.widgets import DataTable, Static
@@ -59,7 +57,7 @@ class FieldsPanel(Static):
     # Public API
     # ------------------------------------------------------------------
 
-    def load_dataset(self, path: str, layer_name: Optional[str] = None) -> None:
+    def load_dataset(self, path: str, layer_name: str | None = None) -> None:
         """Start loading schema for *path* / *layer_name* in a background thread."""
         self._load_schema(path, layer_name)
 
@@ -77,7 +75,7 @@ class FieldsPanel(Static):
     # ------------------------------------------------------------------
 
     @work(thread=True)
-    def _load_schema(self, path: str, layer_name: Optional[str] = None) -> None:
+    def _load_schema(self, path: str, layer_name: str | None = None) -> None:
         """Fetch schema in a background thread and populate the grid."""
         from geopeek.tui.widgets.data_panel import DataPanel
 
@@ -114,7 +112,7 @@ class FieldsPanel(Static):
     # Grid population (main thread)
     # ------------------------------------------------------------------
 
-    def _show_fields(self, schema: dict, layer_name: Optional[str]) -> None:
+    def _show_fields(self, schema: dict, layer_name: str | None) -> None:
         """Populate the grid with vector field definitions."""
         try:
             grid = self.query_one("#fields-grid", VimDataTable)

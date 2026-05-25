@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
-
 from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -224,7 +222,7 @@ class ExplorerPanel(Static):
     class DatasetSelected(Message):
         """Posted when user selects a geospatial dataset."""
 
-        def __init__(self, path: str, layer_name: Optional[str] = None) -> None:
+        def __init__(self, path: str, layer_name: str | None = None) -> None:
             super().__init__()
             self.path = path
             self.layer_name = layer_name

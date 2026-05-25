@@ -1,20 +1,43 @@
+"""Handler for Esri File Geodatabase (.gdb) datasets using GDAL/OGR."""
+
+from __future__ import annotations
+
 import os
-from typing import Generator, Dict, Any, List, Optional
+from typing import Any, Generator
 
 from .handler import Handler
 
 
 class GDBHandler(Handler):
-    """
-    Handler for Esri File Geodatabase (.gdb) directories.
-    Uses GDAL/OGR Python bindings for layer enumeration and metadata.
+    """Handler for Esri File Geodatabase (.gdb) directories.
+
+    Uses GDAL/OGR Python bindings for layer enumeration and metadata
+    extraction. Supports multi-layer geodatabases; when no ``layer_name``
+    is specified, methods return information for all layers.
     """
 
-    def __init__(self, input_file: str):
+    def __init__(self, input_file: str) -> None:
+        """Initialise the handler.
+
+        Args:
+            input_file: Path to the ``.gdb`` directory.
+        """
         super().__init__(input_file)
         self.input_file = input_file
 
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
     def _compute_size(self, path: str) -> int:
+        """Compute the total size of the GDB directory in bytes.
+
+        Args:
+            path: Filesystem path to the ``.gdb`` directory or file.
+
+        Returns:
+            Total size in bytes. Returns 0 on error.
+        """
         total = 0
         if os.path.isfile(path):
             return os.path.getsize(path)
@@ -27,6 +50,14 @@ class GDBHandler(Handler):
         return total
 
     def _human_readable_size(self, size_bytes: int) -> str:
+        """Convert a byte count to a human-readable string.
+
+        Args:
+            size_bytes: Size in bytes.
+
+        Returns:
+            Human-readable size string (e.g. ``"1.50 MB"``).
+        """
         if size_bytes < 0:
             return "0 B"
         for unit in ("B", "KB", "MB", "GB", "TB"):
@@ -35,8 +66,13 @@ class GDBHandler(Handler):
             size_bytes /= 1024
         return f"{size_bytes:.2f} PB"
 
-    def _open_datasource(self):
-        """Open the GDB and return the OGR datasource, or None."""
+    def _open_datasource(self) -> Any:
+        """Open the GDB and return the OGR datasource, or ``None``.
+
+        Returns:
+            Open OGR datasource object, or ``None`` if the dataset cannot
+            be opened or GDAL is not available.
+        """
         try:
             from osgeo import ogr
         except ImportError:
@@ -46,17 +82,34 @@ class GDBHandler(Handler):
         except RuntimeError:
             return None
 
-    def _resolve_layer(self, ds, layer_name: Optional[str] = None):
-        """Get a layer from the datasource by name, or the first layer."""
+    def _resolve_layer(self, ds: Any, layer_name: str | None = None) -> Any:
+        """Get a layer from the datasource by name, or the first layer.
+
+        Args:
+            ds: Open OGR datasource object.
+            layer_name: Name of the desired layer. If ``None``, returns the
+                first layer (index 0).
+
+        Returns:
+            OGR layer object, or ``None`` if not found.
+        """
         if layer_name:
-            layer = ds.GetLayerByName(layer_name)
-            return layer
+            return ds.GetLayerByName(layer_name)
         if ds.GetLayerCount() > 0:
             return ds.GetLayerByIndex(0)
         return None
 
-    def _get_layer_details(self, ds) -> List[Dict[str, Any]]:
-        """Extract detailed info for each layer in the datasource."""
+    def _get_layer_details(self, ds: Any) -> list[dict[str, Any]]:
+        """Extract detailed info for each layer in the datasource.
+
+        Args:
+            ds: Open OGR datasource object.
+
+        Returns:
+            List of dicts, one per layer, each containing: ``name``,
+            ``feature_count``, ``geometry_type``, ``extent``, ``crs``,
+            and ``fields``.
+        """
         from osgeo import ogr
 
         layers = []
@@ -65,7 +118,7 @@ class GDBHandler(Handler):
             if layer is None:
                 continue
 
-            layer_info: Dict[str, Any] = {
+            layer_info: dict[str, Any] = {
                 "name": layer.GetName(),
                 "feature_count": layer.GetFeatureCount(),
                 "geometry_type": ogr.GeometryTypeToName(layer.GetGeomType()),
@@ -80,7 +133,7 @@ class GDBHandler(Handler):
                     "ymin": extent[2],
                     "ymax": extent[3],
                 }
-            except Exception:
+            except RuntimeError:
                 layer_info["extent"] = None
 
             # CRS
@@ -110,13 +163,24 @@ class GDBHandler(Handler):
             layers.append(layer_info)
         return layers
 
-    def get_info(self) -> Dict[str, Any]:
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    def get_info(self) -> dict[str, Any]:
+        """Return top-level metadata about the geodatabase.
+
+        Returns:
+            Dict with keys: ``type``, ``path``, ``name``, ``exists``,
+            ``size``, ``layer_count``, and ``layers``. An ``error`` key is
+            included if the dataset cannot be opened.
+        """
         exists = os.path.exists(self.input_file)
         name = (
             os.path.basename(self.input_file.rstrip(os.sep)) if self.input_file else ""
         )
 
-        info: Dict[str, Any] = {
+        info: dict[str, Any] = {
             "type": "File Geodatabase",
             "path": self.input_file,
             "name": name,
@@ -158,8 +222,13 @@ class GDBHandler(Handler):
 
         return info
 
-    def get_layers(self) -> List[str]:
-        """Return just the layer names (for --layers flag)."""
+    def get_layers(self) -> list[str]:
+        """Return just the layer names present in the geodatabase.
+
+        Returns:
+            List of layer name strings. Returns an empty list if the dataset
+            cannot be opened or GDAL is unavailable.
+        """
         try:
             from osgeo import ogr
         except ImportError:
@@ -180,8 +249,21 @@ class GDBHandler(Handler):
         finally:
             ds = None
 
-    def get_schema(self, layer_name: Optional[str] = None) -> Dict[str, Any]:
-        """Return field schema for a GDB layer."""
+    def get_schema(self, layer_name: str | None = None) -> dict[str, Any]:
+        """Return field schema for a GDB layer.
+
+        When no ``layer_name`` is given and the GDB contains multiple layers,
+        schemas for all layers are returned together.
+
+        Args:
+            layer_name: Name of the layer to inspect. If ``None`` and there
+                are multiple layers, returns all schemas.
+
+        Returns:
+            Dict with keys ``layer``, ``geometry_type``, ``field_count``,
+            and ``fields`` (single layer), or ``layer_count`` and ``schemas``
+            (multi-layer). Returns an ``error`` key on failure.
+        """
         ds = self._open_datasource()
         if ds is None:
             return {"error": "Could not open dataset with GDAL/OGR"}
@@ -202,7 +284,7 @@ class GDBHandler(Handler):
                         fd = layer_defn.GetFieldDefn(j)
                         try:
                             alias = fd.GetAlternativeNameRef() or ""
-                        except Exception:
+                        except RuntimeError:
                             alias = ""
                         fields.append(
                             {
@@ -240,7 +322,7 @@ class GDBHandler(Handler):
                 fd = layer_defn.GetFieldDefn(j)
                 try:
                     alias = fd.GetAlternativeNameRef() or ""
-                except Exception:
+                except RuntimeError:
                     alias = ""
                 fields.append(
                     {
@@ -261,8 +343,22 @@ class GDBHandler(Handler):
         finally:
             ds = None
 
-    def get_extent(self, layer_name: Optional[str] = None) -> Dict[str, Any]:
-        """Return bounding box extent for a GDB layer."""
+    def get_extent(self, layer_name: str | None = None) -> dict[str, Any]:
+        """Return bounding box extent for a GDB layer.
+
+        When no ``layer_name`` is given and the GDB contains multiple layers,
+        extents for all layers are returned together.
+
+        Args:
+            layer_name: Name of the layer to inspect. If ``None`` and there
+                are multiple layers, returns all extents.
+
+        Returns:
+            Dict with keys ``layer``, ``crs``, and ``extent``
+            (``xmin``, ``xmax``, ``ymin``, ``ymax``) for a single layer, or
+            ``layer_count`` and ``extents`` for multiple layers. Returns an
+            ``error`` key on failure.
+        """
         ds = self._open_datasource()
         if ds is None:
             return {"error": "Could not open dataset with GDAL/OGR"}
@@ -275,7 +371,7 @@ class GDBHandler(Handler):
                     layer = ds.GetLayerByIndex(i)
                     if layer is None:
                         continue
-                    entry: Dict[str, Any] = {"layer": layer.GetName()}
+                    entry: dict[str, Any] = {"layer": layer.GetName()}
                     srs = layer.GetSpatialRef()
                     if srs:
                         srs.AutoIdentifyEPSG()
@@ -292,7 +388,7 @@ class GDBHandler(Handler):
                             "ymin": ext[2],
                             "ymax": ext[3],
                         }
-                    except Exception:
+                    except RuntimeError:
                         entry["extent"] = None
                     extents.append(entry)
                 return {"layer_count": len(extents), "extents": extents}
@@ -305,7 +401,7 @@ class GDBHandler(Handler):
                     else "No layers in dataset"
                 }
 
-            result: Dict[str, Any] = {"layer": layer.GetName()}
+            result: dict[str, Any] = {"layer": layer.GetName()}
             srs = layer.GetSpatialRef()
             if srs:
                 srs.AutoIdentifyEPSG()
@@ -323,15 +419,25 @@ class GDBHandler(Handler):
                     "ymin": ext[2],
                     "ymax": ext[3],
                 }
-            except Exception:
+            except RuntimeError:
                 result["extent"] = None
 
             return result
         finally:
             ds = None
 
-    def peek(self, limit: int = 10, layer_name: Optional[str] = None) -> Dict[str, Any]:
-        """Return a preview of attribute rows from a GDB layer."""
+    def peek(self, limit: int = 10, layer_name: str | None = None) -> dict[str, Any]:
+        """Return a preview of attribute rows from a GDB layer.
+
+        Args:
+            limit: Maximum number of features to return.
+            layer_name: Name of the layer to preview. Defaults to the first
+                layer.
+
+        Returns:
+            Dict with keys: ``layer``, ``total_features``, ``showing``,
+            ``columns``, and ``rows``. Returns an ``error`` key on failure.
+        """
         ds = self._open_datasource()
         if ds is None:
             return {"error": "Could not open dataset with GDAL/OGR"}
@@ -357,7 +463,7 @@ class GDBHandler(Handler):
                 feat = layer.GetNextFeature()
                 if feat is None:
                     break
-                row = {"FID": feat.GetFID()}
+                row: dict[str, Any] = {"FID": feat.GetFID()}
                 for fname in field_names:
                     row[fname] = feat.GetField(fname)
                 geom = feat.GetGeometryRef()
@@ -378,14 +484,22 @@ class GDBHandler(Handler):
 
     def iter_rows(
         self,
-        layer_name: Optional[str] = None,
+        layer_name: str | None = None,
         skip: int = 0,
-    ) -> Generator[Dict[str, Any], None, None]:
+    ) -> Generator[dict[str, Any], None, None]:
         """Yield every feature row as a dict, starting from *skip*.
 
         Designed for progressive loading: the caller controls chunking.
         Uses ``SetNextByIndex`` for O(1) seek; falls back to iterating
         past *skip* rows if the driver does not support random access.
+
+        Args:
+            layer_name: Name of the layer to iterate over. Defaults to the
+                first layer.
+            skip: Number of features to skip before yielding.
+
+        Yields:
+            Row dicts with ``FID`` and all field names as keys.
         """
         ds = self._open_datasource()
         if ds is None:
@@ -406,7 +520,7 @@ class GDBHandler(Handler):
             if skip > 0:
                 try:
                     layer.SetNextByIndex(skip)
-                except Exception:
+                except RuntimeError:
                     layer.ResetReading()
                     for _ in range(skip):
                         if layer.GetNextFeature() is None:
@@ -418,7 +532,7 @@ class GDBHandler(Handler):
                 feat = layer.GetNextFeature()
                 if feat is None:
                     break
-                row: Dict[str, Any] = {"FID": feat.GetFID()}
+                row: dict[str, Any] = {"FID": feat.GetFID()}
                 for fname in field_names:
                     row[fname] = feat.GetField(fname)
                 geom = feat.GetGeometryRef()
