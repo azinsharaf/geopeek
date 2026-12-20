@@ -6,14 +6,32 @@ geopeek is a terminal-based tool for inspecting Shapefiles, File Geodatabases, a
 
 ## Installation
 
+geopeek depends on [GDAL](https://gdal.org/), which needs C libraries. The easiest route is a conda environment from [conda-forge](https://conda-forge.org/), which installs GDAL for you.
+
 ```bash
-# Using conda (recommended -- handles GDAL C libraries automatically)
+git clone https://github.com/azinsharaf/geopeek.git
+cd geopeek
+
 conda env create -f environment.yml
 conda activate geopeek
 
-# Or using pip (requires GDAL to be installed separately)
+geopeek --help
+```
+
+> **Which conda?** Use [Miniforge](https://github.com/conda-forge/miniforge) (conda-forge is its default channel). With Anaconda/Miniconda, `conda env create` may stop and ask you to accept Anaconda's Terms of Service for its default channels; accept them with `conda tos accept ...` as the message says, or switch to Miniforge.
+
+<details>
+<summary>Using pip instead</summary>
+
+Requires GDAL (C library) and its Python bindings of the same version to be installed first (e.g. via your system package manager):
+
+```bash
 pip install -e .
 ```
+
+</details>
+
+Python 3.9+ is supported; the conda environment uses 3.12.
 
 ## Interactive TUI
 
@@ -37,7 +55,7 @@ geopeek browse path/to/raster.tif
 - **Expandable geodatabases** -- click a `.gdb` to expand it and see all layers inside. Select any layer to inspect it.
 - **Metadata panel** -- CRS, extent, geometry type, feature count, and field summary at a glance. Displayed in a compact two-line card.
 - **Attribute grid** -- all attribute rows for vector datasets streamed progressively (first 200 shown immediately, remainder loaded in the background). Band info for rasters.
-- **Tabbed interface** -- Attributes tab is the start. More tabs (Fields, Preview) coming soon.
+- **Tabbed interface** -- Attributes and Fields tabs (field names, types and widths for vectors; band info for rasters). A Preview tab is planned.
 - **Catppuccin Mocha theme** -- a dark color scheme that's easy on the eyes during long sessions.
 
 ### Keybindings
@@ -48,8 +66,8 @@ geopeek browse path/to/raster.tif
 | --- | --- |
 | `q` | Quit |
 | `r` | Refresh current dataset |
-| `Tab` / `Shift+Tab` | Cycle focus between panels |
-| `Enter` | Select file or layer |
+| `Tab` / `Shift+Tab` | Cycle focus: explorer, Attributes grid, Fields grid |
+| `Enter` | Select file or layer (focus then moves to the Attributes grid) |
 
 #### File explorer (left panel)
 
@@ -90,7 +108,7 @@ geopeek browse path/to/raster.tif
 | --- | --- |
 | Shapefile | `.shp` |
 | File Geodatabase | `.gdb` (expandable -- browse individual layers) |
-| Raster | `.tif`, `.tiff`, `.jp2`, `.png`, `.jpg`, `.img`, `.vrt`, `.dem` |
+| Raster | `.tif`, `.tiff`, `.jp2`, `.png`, `.jpg`, `.jpeg`, `.img`, `.vrt`, `.dem` |
 
 ---
 
@@ -179,8 +197,11 @@ geopeek extent path/to/data.shp --format json
 ## Development
 
 ```bash
-# Run tests
+# Run tests (inside the conda env)
 python -m pytest tests/ -v
+
+# TUI in Textual dev mode on sample_data/ (run `textual console` in another terminal)
+./dev.sh
 
 # Run as module
 python -m geopeek info path/to/data.shp
