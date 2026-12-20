@@ -5,3 +5,14 @@ dist/
 build/
 sample_data
 /AGENT.md
+
+# Teaching workspace
+.agents/skills/teach/
+/AGENTS.md
+/MISSION.md
+/NOTES.md
+/RESOURCES.md
+/assets/
+/lessons/
+/reference/
+/learning-records/
