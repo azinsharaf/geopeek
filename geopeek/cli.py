@@ -64,6 +64,8 @@ def _select_handler(input_file: str) -> "Handler":
         typer.BadParameter: If the file extension is not supported.
     """
     path = _normalize_input_path(input_file)
+    if not os.path.exists(path):
+        raise typer.BadParameter(f"Path does not exist: {input_file}")
     lower = path.lower()
     # Lazy imports to avoid importing all handlers upfront
     if lower.endswith(".shp"):

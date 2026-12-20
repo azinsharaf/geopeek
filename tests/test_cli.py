@@ -317,3 +317,13 @@ def test_cli_browse_launches_tui(monkeypatch):
     result = runner.invoke(cli_module.app, ["browse", "/path/to/data.gdb"])
     assert result.exit_code == 0
     assert launched == ["/path/to/data.gdb"]
+
+
+def test_info_nonexistent_path_errors():
+    from typer.testing import CliRunner
+
+    from geopeek.cli import app
+
+    result = CliRunner().invoke(app, ["info", "does_not_exist.shp"])
+    assert result.exit_code != 0
+    assert "does not exist" in result.output.lower()

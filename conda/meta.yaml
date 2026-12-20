@@ -11,13 +11,14 @@ build:
 
 requirements:
   host:
-    - python >=3.6
+    - python >=3.9
     - pip
   run:
-    - python >=3.6
+    - python >=3.9
     - gdal
     - typer >=0.9
     - rich >=13.0
+    - textual >=0.70
 
 test:
   imports:
