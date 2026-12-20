@@ -106,6 +106,10 @@ class GeopeekApp(App):
         fields_panel = self.query_one(FieldsPanel)
         fields_panel.load_dataset(path, layer_name=layer_name)
 
+        # Move focus into the Attributes grid so keyboard users can browse
+        # straight away (Tab returns to the explorer).
+        self._focus_stop("data-grid")
+
     def on_explorer_panel_dataset_selected(
         self, event: ExplorerPanel.DatasetSelected
     ) -> None:
@@ -126,62 +130,56 @@ class GeopeekApp(App):
     # ------------------------------------------------------------------
     # Custom Tab / Shift+Tab focus cycle
     #
-    # Tab:       explorer → Attributes tab bar → Fields tab bar → explorer
+    # Tab:       explorer → Attributes grid → Fields grid → explorer
     # Shift+Tab: reverse
+    # Each stop switches the tab AND focuses its grid, so no Enter needed.
+    # (From the tab bar, Tab/Shift+Tab move on to the neighbouring stop.)
     # ------------------------------------------------------------------
 
-    def action_focus_next(self) -> None:
-        """Tab: tree → Attributes tab → Fields tab → tree."""
-        focused = self.focused
-        try:
-            tabs_widget = self.query_one(Tabs)
-            tabbed = self.query_one("#content-tabs", TabbedContent)
-        except Exception:
-            super().action_focus_next()
-            return
+    _FOCUS_CYCLE = ("dir-tree", "data-grid", "fields-grid")
+    _GRID_TAB = {"data-grid": "tab-attributes", "fields-grid": "tab-fields"}
 
-        if focused is not None and focused.id == "dir-tree":
-            # tree → Attributes tab bar
-            tabbed.active = "tab-attributes"
-            tabs_widget.focus()
-        elif isinstance(focused, Tabs):
-            if tabbed.active == "tab-attributes":
-                # Attributes → Fields tab bar (switch tab, keep focus on bar)
-                tabbed.active = "tab-fields"
-            else:
-                # Fields → back to explorer
-                try:
-                    self.query_one("#dir-tree").focus()
-                except Exception:
-                    pass
-        else:
+    def _focus_stop(self, widget_id: str) -> None:
+        """Focus a stop in the cycle, switching to its tab first if needed."""
+        tab_id = self._GRID_TAB.get(widget_id)
+        if tab_id:
+            self.query_one("#content-tabs", TabbedContent).active = tab_id
+        # Defer so the newly shown pane is laid out and focusable.
+        self.call_after_refresh(lambda: self.query_one(f"#{widget_id}").focus())
+
+    def _current_stop(self) -> str | None:
+        focused = self.focused
+        if focused is not None and focused.id in self._FOCUS_CYCLE:
+            return focused.id
+        if isinstance(focused, Tabs):
+            tabbed = self.query_one("#content-tabs", TabbedContent)
+            return "data-grid" if tabbed.active == "tab-attributes" else "fields-grid"
+        return None
+
+    def _cycle_focus(self, step: int) -> bool:
+        """Move focus along the cycle. Returns False if not applicable."""
+        try:
+            tabbed = self.query_one("#content-tabs", TabbedContent)
+            if not tabbed.display:
+                # No dataset loaded yet: the grids are hidden, nothing to cycle to.
+                return self.focused is not None and self.focused.id == "dir-tree"
+            current = self._current_stop()
+            if current is None:
+                return False
+            idx = self._FOCUS_CYCLE.index(current)
+            self._focus_stop(self._FOCUS_CYCLE[(idx + step) % len(self._FOCUS_CYCLE)])
+        except Exception:
+            return False
+        return True
+
+    def action_focus_next(self) -> None:
+        """Tab: explorer → Attributes grid → Fields grid → explorer."""
+        if not self._cycle_focus(+1):
             super().action_focus_next()
 
     def action_focus_previous(self) -> None:
-        """Shift+Tab: tree → Fields tab → Attributes tab → tree (reverse)."""
-        focused = self.focused
-        try:
-            tabs_widget = self.query_one(Tabs)
-            tabbed = self.query_one("#content-tabs", TabbedContent)
-        except Exception:
-            super().action_focus_previous()
-            return
-
-        if focused is not None and focused.id == "dir-tree":
-            # tree → Fields tab bar (end of cycle)
-            tabbed.active = "tab-fields"
-            tabs_widget.focus()
-        elif isinstance(focused, Tabs):
-            if tabbed.active == "tab-fields":
-                # Fields → Attributes tab bar
-                tabbed.active = "tab-attributes"
-            else:
-                # Attributes → back to explorer
-                try:
-                    self.query_one("#dir-tree").focus()
-                except Exception:
-                    pass
-        else:
+        """Shift+Tab: reverse of Tab."""
+        if not self._cycle_focus(-1):
             super().action_focus_previous()
 
     # ------------------------------------------------------------------
