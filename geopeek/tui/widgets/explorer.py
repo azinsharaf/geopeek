@@ -74,6 +74,7 @@ class GeoFilteredTree(DirectoryTree):
     _gdb_populated: set[str]
 
     BINDINGS = [
+        Binding("enter", "select_cursor", "Select", show=True),
         Binding("j", "cursor_down", show=False),
         Binding("k", "cursor_up", show=False),
         Binding("l", "vim_expand", show=False),

@@ -29,8 +29,10 @@ class GeopeekApp(App):
     BINDINGS = [
         Binding("q", "quit", "Quit", show=True),
         Binding("r", "refresh", "Refresh", show=True),
-        Binding("tab", "focus_next", "Next Panel", show=False),
+        Binding("tab", "focus_next", "Switch Panel", show=True, priority=True),
         Binding("shift+tab", "focus_previous", "Prev Panel", show=False),
+        # Hint only: Enter is handled by the focused widget (tree, tabs, grid).
+        Binding("enter", "select_hint", "Select", show=True),
     ]
 
     def __init__(
@@ -109,6 +111,9 @@ class GeopeekApp(App):
     ) -> None:
         """Handle dataset selection from the explorer."""
         self._activate_dataset(event.path, layer_name=event.layer_name)
+
+    def action_select_hint(self) -> None:
+        """No-op: exists so the footer can advertise Enter → Select."""
 
     def action_refresh(self) -> None:
         """Reload the current dataset."""

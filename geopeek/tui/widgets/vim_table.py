@@ -58,6 +58,7 @@ class VimDataTable(DataTable):
         """Posted when / is pressed; parent should show the search input."""
 
     BINDINGS = [
+        Binding("enter", "select_cursor", "Select", show=True),
         Binding("j", "cursor_down", show=False),
         Binding("k", "cursor_up", show=False),
         Binding("h", "vim_scroll_left", show=False),
